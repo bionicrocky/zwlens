@@ -1,0 +1,16 @@
+diff --git a/setup.sh b/setup.sh
+index f316aef..1932cba 100755
+--- a/setup.sh
++++ b/setup.sh
+@@ -1,8 +1,9 @@
+ #!/bin/bash
+ 
+ scapy_radio_clone(){
+-	#sudo apt-get install mercurial -y
+-	hg clone https://bitbucket.org/cybertools/scapy-radio
++	# Original source (bitbucket mercurial) is gone since 2020; use the
++	# canonical GitHub mirror instead.
++	git clone https://github.com/BastilleResearch/scapy-radio
+ 	mv scapy-radio/ ${HOME}/
+ 	cp setup/gr-Zwave/preamble_impl* ${HOME}/scapy-radio/gnuradio/gr-Zwave/lib/
+ 	cp setup/gr-Zwave/preamble.h ${HOME}/scapy-radio/gnuradio/gr-Zwave/include/Zwave/

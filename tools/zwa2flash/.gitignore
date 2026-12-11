@@ -1,0 +1,6 @@
+node_modules/
+node-v*/
+node-v*.tar.xz
+cache/
+cache2/
+*.gbl
