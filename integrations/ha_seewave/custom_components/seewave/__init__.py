@@ -31,6 +31,8 @@ class SeeWaveCoordinator(DataUpdateCoordinator[dict]):
             raise UpdateFailed(str(exc)) from exc
         net = a.get("network") or {}
         return {"live": a.get("live"), "nodes": net.get("nodes"), "msgs_per_min": net.get("msgs_per_min"),
+                "node_frames": net.get("node_frames", net.get("frames")), "noise_samples": net.get("noise_samples"),
+                "noise_floor": net.get("noise_floor"),
                 "home": net.get("home"), "version": a.get("app_version")}
 
     def url_for(self, source: str) -> str:

@@ -532,6 +532,20 @@ class Live(unittest.TestCase):
         self.assertEqual(node(a, 9)["name"], "Plug (#9)")
         self.assertEqual((lc.state, lc.log_events), ("connected", 1))
 
+    def test_noise_is_not_counted_as_node_frames(self):
+        from seewave.model import Frame
+        from seewave.parsers.zwavejs_log import LogParser
+        p = LogParser("ws://test", "live")
+        p.feed(log_event_to_text({"label": "DRIVER", "direction": "« ", "timestamp": "09:00:00.000",
+                                  "primaryTags": "[Node 009] [REQ] [ApplicationCommand]",
+                                  "message": ["└─[MeterCCReport]", "    value: 5"]}))
+        p._flush()
+        noise = [Frame(source="live", capture="ws://test", kind="noise", ts=float(i), noise=-100.0) for i in range(3)]
+        a = analyze(noise, None, {})
+        self.assertEqual((a["network"]["frames"], a["network"]["node_frames"], a["network"]["noise_samples"]), (3, 0, 3))
+        a = analyze(noise + list(p.frames), None, {})
+        self.assertEqual((a["network"]["node_frames"], a["network"]["noise_samples"]), (1, 3))
+
     def test_debug_level_left_alone(self):
         sent = []
         lc = LiveClient.__new__(LiveClient)

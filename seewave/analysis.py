@@ -780,6 +780,11 @@ def _network(frames, msgs, cats, noise, has_time, duration, primary):
         "homes": sorted({c["home"] for c in cats if c["home"]}),
         "foreign_nodes": sum(1 for c in cats if c["foreign"]),
         "nodes": len(mine), "frames": len(frames), "messages": len(msgs),
+        # frames = everything received; node_frames = frames between devices (what the views draw);
+        # noise_samples = background-noise readings, which carry no source or destination.
+        "node_frames": sum(1 for f in frames if f.kind not in ("noise", "event")
+                           and (f.src is not None or f.dst is not None)),
+        "noise_samples": sum(1 for f in frames if f.kind == "noise"),
         "duration": duration if has_time else None, "has_time": has_time,
         "start": frames[0].ts if frames and has_time else None,
         "msgs_per_min": round(len(msgs) / (duration / 60), 1) if has_time and duration > 1 else None,

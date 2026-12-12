@@ -21,8 +21,15 @@ def _live(d: dict) -> dict:
 SENSORS = (
     SeeWaveSensorDescription(key="state", translation_key="state", icon="mdi:access-point",
                              value=lambda d: _live(d).get("state") or "idle"),
+    # Frames between devices only; background-noise readings are counted separately.
     SeeWaveSensorDescription(key="frames", translation_key="frames", icon="mdi:counter",
-                             state_class=SensorStateClass.MEASUREMENT, value=lambda d: _live(d).get("frames", 0)),
+                             state_class=SensorStateClass.MEASUREMENT, value=lambda d: d.get("node_frames") or 0),
+    SeeWaveSensorDescription(key="noise_samples", translation_key="noise_samples", icon="mdi:waveform",
+                             state_class=SensorStateClass.MEASUREMENT, entity_category=EntityCategory.DIAGNOSTIC,
+                             value=lambda d: d.get("noise_samples") or 0),
+    SeeWaveSensorDescription(key="noise_floor", translation_key="noise_floor", icon="mdi:signal-variant",
+                             native_unit_of_measurement="dBm", state_class=SensorStateClass.MEASUREMENT,
+                             value=lambda d: d.get("noise_floor")),
     SeeWaveSensorDescription(key="nodes", translation_key="nodes", icon="mdi:lan",
                              state_class=SensorStateClass.MEASUREMENT, value=lambda d: d.get("nodes")),
     SeeWaveSensorDescription(key="msgs_per_min", translation_key="msgs_per_min", icon="mdi:speedometer",

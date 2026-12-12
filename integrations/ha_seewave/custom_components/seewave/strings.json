@@ -22,6 +22,8 @@
     "sensor": {
       "state": {"name": "Capture state"},
       "frames": {"name": "Frames captured"},
+      "noise_samples": {"name": "Background noise readings"},
+      "noise_floor": {"name": "Noise floor"},
       "nodes": {"name": "Nodes seen"},
       "msgs_per_min": {"name": "Messages per minute"},
       "last_error": {"name": "Last error"}

@@ -89,13 +89,34 @@ function render() {
   const live = A.live;
   const ls = live && (live.state === 'connected' ? 'ok' : live.state === 'connecting' ? 'info' : 'crit');
   $('#status').innerHTML = (live ? `<button class="link live ${ls}" data-act="tab" data-tab="data" title="${esc(live.info || live.url || '')}"><i></i>${live.state === 'connected' ? 'Live' : 'Live: ' + esc(live.state)}</button>` : '')
-    + `<span>${A.network.frames.toLocaleString()} frames</span>`;
+    + `<span>${frameCount(A.network)}</span>`;
   if (S.tab === 'help') { if (!$('#view > .help')) $('#view').innerHTML = help(); return; }  // help does not depend on the capture
   const empty = !A.network.frames;
   const views = { overview, conversations, troubleshoot, nodes, frames, data };
+  const quiet = !empty && !A.network.node_frames && ['overview', 'conversations', 'nodes', 'frames'].includes(S.tab) ? quietBanner() : '';
   $('#view').innerHTML = (empty && S.tab !== 'data')
     ? `<div class="panel empty">${LOGO}<h3>Nothing captured yet</h3><p>Start a live capture from a Zniffer stick, open a log or capture file, or follow a running controller.</p><button class="btn primary" data-act="tab" data-tab="data">Choose a source</button> <button class="btn" data-act="sample" data-kind="zniffer">Try with sample data</button></div>`
-    : views[S.tab]();
+    : quiet + views[S.tab]();
+}
+
+// "1,234 frames", or, when some of them are only background-noise readings, say which is which.
+function frameCount(n) {
+  const nf = n.node_frames ?? n.frames, ns = n.noise_samples || 0;
+  return ns ? `${plural(nf, 'node frame')} · ${plural(ns, 'noise reading')}` : plural(n.frames, 'frame');
+}
+
+// Shown above the views when everything received so far is background noise or status events:
+// nothing has gone between two devices, so the conversation and node views have nothing to draw.
+function quietBanner() {
+  const n = A.network, live = A.live;
+  const how = live && live.kind === 'live'
+    ? `Following Z-Wave JS${live.state === 'connected' ? '' : ' (' + esc(live.state) + ')'}`
+    : live && live.kind === 'zniffer' ? 'Capturing from the Zniffer stick' : 'In what is loaded';
+  const why = live && live.kind === 'live'
+    ? 'Z-Wave JS only reports traffic its own controller sends or receives, so nothing will appear until a device on this network talks. Include a device, or switch the source to a Zniffer stick to hear every network in range.'
+    : 'No device has transmitted yet.';
+  return `<div class="panel warnbox quiet"><b>No node-to-node traffic yet.</b> ${how}: ${plural(n.noise_samples || 0, 'background-noise reading')}`
+    + `${n.noise_floor != null ? ` (noise floor ${n.noise_floor} dBm)` : ''}, 0 frames between devices. ${why}</div>`;
 }
 
 // ---------------------------------------------------------------- overview
@@ -541,7 +562,7 @@ function data() {
   const live = A.live;
   if (S.ports === null) { S.ports = []; loadPorts(); }
   const lsGet = k => { try { return localStorage.getItem(k) || ''; } catch (e) { return ''; } };
-  const liveState = live ? `<p>${pill(live.state === 'connected' ? 'ok' : live.state === 'connecting' ? 'info' : 'crit', live.state)} ${live.frames} frames received${live.info ? ' · ' + esc(live.info) : ''}</p>${live.error ? `<div class="warnbox">${esc(live.error)}</div>` : ''}` : '';
+  const liveState = live ? `<p>${pill(live.state === 'connected' ? 'ok' : live.state === 'connecting' ? 'info' : 'crit', live.state)} ${esc(frameCount(A.network))} received${live.info ? ' · ' + esc(live.info) : ''}</p>${live.error ? `<div class="warnbox">${esc(live.error)}</div>` : ''}` : '';
   const isZ = live && live.kind === 'zniffer', isWs = live && live.kind === 'live';
   const portValue = isZ ? live.url : (S.port ? S.port.path : (lsGet('seewave.port') || (S.ports && S.ports.length === 1 ? S.ports[0].path : '')));
   if (S.port === null && portValue && !live) { S.port = { path: portValue, holders: [] }; checkPort(portValue); }
