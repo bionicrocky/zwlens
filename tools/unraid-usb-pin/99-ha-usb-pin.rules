@@ -1,0 +1,2 @@
+# Re-pin Rocky's radio sticks to the HomeAssistant VM when one (re)appears. See /boot/config/usb-pin/ha-usb-pin.sh
+ACTION=="add", SUBSYSTEM=="usb", ENV{DEVTYPE}=="usb_device", ATTR{serial}=="1CDBD4AD2420|96e3936474f5ef11beb1a0a29ed47d52|7896cba2688cf01197ac26b9d9065118", RUN+="/bin/sh -c 'echo \"sleep 3; sh /boot/config/usb-pin/ha-usb-pin.sh\" | at now'"
