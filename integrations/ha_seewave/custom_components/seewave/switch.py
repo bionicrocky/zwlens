@@ -24,8 +24,8 @@ class SeeWaveCapture(SeeWaveEntity, SwitchEntity):
     async def async_turn_on(self, **kwargs) -> None:
         c = self.coordinator
         await c.api.start(c.url_for(c.source or SOURCE_ZWAVE_JS))
-        await c.async_request_refresh()
+        await c.async_refresh()
 
     async def async_turn_off(self, **kwargs) -> None:
         await self.coordinator.api.stop()
-        await self.coordinator.async_request_refresh()
+        await self.coordinator.async_refresh()

@@ -44,4 +44,4 @@ class SeeWaveSource(SeeWaveEntity, SelectEntity, RestoreEntity):
         if c.capturing:
             await c.api.start(c.url_for(option))  # start_live stops the old capture first
         self.async_write_ha_state()
-        await c.async_request_refresh()
+        await c.async_refresh()
