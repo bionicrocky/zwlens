@@ -1,0 +1,30 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to SeeWave",
+        "description": "Defaults suit the SeeWave add-on. The Zniffer device only works with a stick running Zniffer firmware.",
+        "data": {
+          "host": "Host",
+          "port": "Port",
+          "token": "API token (only if SeeWave runs with SEEWAVE_TOKEN)",
+          "zwave_js_url": "Z-Wave JS server URL",
+          "zniffer_device": "Zniffer serial device (as SeeWave sees it)"
+        }
+      }
+    },
+    "error": {"cannot_connect": "Could not reach SeeWave at that address."},
+    "abort": {"already_configured": "This SeeWave server is already set up."}
+  },
+  "entity": {
+    "switch": {"capture": {"name": "Capture"}},
+    "select": {"source": {"name": "Source"}},
+    "sensor": {
+      "state": {"name": "Capture state"},
+      "frames": {"name": "Frames captured"},
+      "nodes": {"name": "Nodes seen"},
+      "msgs_per_min": {"name": "Messages per minute"},
+      "last_error": {"name": "Last error"}
+    }
+  }
+}

@@ -21,7 +21,7 @@ let done = {};
 try { done = JSON.parse(localStorage.getItem('seewave.done') || '{}'); } catch (e) { done = {}; }
 
 async function api(path, opt) {
-  const r = await fetch(path, opt);
+  const r = await fetch(path.replace(/^\//, ''), opt);  // relative, so it works under HA ingress
   const j = await r.json().catch(() => ({ error: 'bad response' }));
   if (!r.ok) throw new Error(j.error || r.statusText);
   return j;
@@ -575,8 +575,8 @@ function data() {
         <select id="zregion">${live.regions.map(r => `<option value="${r.id}" ${r.id === live.region ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}</select></div>` : ''}
     </div></div>
     <div class="panel"><div class="bar"><h2 class="grow" style="margin:0">Loaded captures</h2>
-      ${(A.network.sources.zniffer || A.network.sources.sdr) ? '<a class="btn" href="/api/capture.zlf" download="seewave-capture.zlf">Save as .zlf</a>' : ''}
-      <a class="btn" href="/api/report.md" target="_blank" rel="noopener">Export report</a><a class="btn" href="/api/analysis" download="seewave-analysis.json">Export JSON</a><button class="btn danger" data-act="clear" ${A.captures.length || live ? '' : 'disabled'}>Clear all…</button></div>
+      ${(A.network.sources.zniffer || A.network.sources.sdr) ? '<a class="btn" href="api/capture.zlf" download="seewave-capture.zlf">Save as .zlf</a>' : ''}
+      <a class="btn" href="api/report.md" target="_blank" rel="noopener">Export report</a><a class="btn" href="api/analysis" download="seewave-analysis.json">Export JSON</a><button class="btn danger" data-act="clear" ${A.captures.length || live ? '' : 'disabled'}>Clear all…</button></div>
       ${caps ? `<table><thead><tr><th>Name</th><th>Type</th><th class="num">Frames</th><th></th></tr></thead><tbody>${caps}</tbody></table>` : '<p class="muted">Nothing loaded yet.</p>'}
     </div>`;
 }

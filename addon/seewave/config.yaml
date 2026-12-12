@@ -1,0 +1,26 @@
+name: SeeWave
+version: "0.1.0"
+slug: seewave
+description: Z-Wave traffic analyzer. Follow the Z-Wave JS server, or capture raw RF from a Zniffer stick.
+url: https://github.com/bionicrocky/zwlens
+arch:
+  - amd64
+  - aarch64
+init: false
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8377
+panel_icon: mdi:radio-tower
+panel_title: SeeWave
+uart: true
+usb: true
+options:
+  source: zwave_js
+  zwave_js_url: ws://core-zwave-js:3000
+  zniffer_device: /dev/serial/by-id/usb-SONOFF_SONOFF_ZWave_Dongle-PZG23_7896cba2688cf01197ac26b9d9065118-if00-port0
+schema:
+  source: list(zwave_js|zniffer|none)
+  zwave_js_url: str
+  zniffer_device: str
+  zniffer_region: int?
