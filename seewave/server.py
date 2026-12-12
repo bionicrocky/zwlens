@@ -1,11 +1,13 @@
 """Local web server: a small JSON API plus the single-page UI. Standard library only."""
 from __future__ import annotations
 
+import hmac
 import json
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import __version__
 from .aliases import AckStore, AliasStore
@@ -173,7 +175,10 @@ def valid_key(home: str, node: str) -> bool:
         home == "*" or (len(home) == 8 and all(ch in "0123456789abcdef" for ch in home)))
 
 
-def make_handler(session: Session, allowed_hosts: set | None):
+TOKEN_COOKIE = "seewave_token"
+
+
+def make_handler(session: Session, allowed_hosts: set | None, token: str | None = None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "SeeWave/" + __version__
 
@@ -201,10 +206,46 @@ def make_handler(session: Session, allowed_hosts: set | None):
             host = (self.headers.get("Host") or "").rsplit(":", 1)[0].lower()
             return host in allowed_hosts
 
+        def _token_matches(self, value: str | None) -> bool:
+            return bool(value) and hmac.compare_digest(value.encode(), token.encode())
+
+        def _auth_ok(self) -> bool:
+            # With no token configured the API is open, as before.
+            if not token:
+                return True
+            auth = self.headers.get("Authorization") or ""
+            if auth[:7].lower() == "bearer " and self._token_matches(auth[7:].strip()):
+                return True
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                name, _, value = part.strip().partition("=")
+                if name == TOKEN_COOKIE and self._token_matches(value):
+                    return True
+            return False
+
+        def _login_redirect(self, u) -> bool:
+            # Opening any page with ?token=<token> stores it in a cookie, so the browser UI keeps working.
+            q = parse_qs(u.query)
+            if not token or "token" not in q:
+                return False
+            if not self._token_matches(q["token"][0]):
+                self._json({"error": "bad token"}, 401)
+                return True
+            rest = {k: v for k, v in q.items() if k != "token"}
+            self.send_response(303)
+            self.send_header("Location", u.path + ("?" + urlencode(rest, doseq=True) if rest else ""))
+            self.send_header("Set-Cookie", f"{TOKEN_COOKIE}={token}; HttpOnly; SameSite=Strict; Path=/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return True
+
         def do_GET(self):
             if not self._host_ok():
                 return self._json({"error": "forbidden host"}, 403)
             u = urlparse(self.path)
+            if self._login_redirect(u):
+                return
+            if u.path.startswith("/api/") and not self._auth_ok():
+                return self._json({"error": "unauthorized"}, 401)
             try:
                 if u.path in STATIC:
                     name, ctype = STATIC[u.path]
@@ -246,6 +287,8 @@ def make_handler(session: Session, allowed_hosts: set | None):
             # A custom header forces a CORS preflight, which we never grant, so other sites cannot post here.
             if not self._host_ok() or self.headers.get("X-SeeWave") != "1":
                 return self._json({"error": "forbidden"}, 403)
+            if not self._auth_ok():
+                return self._json({"error": "unauthorized"}, 401)
             u = urlparse(self.path)
             try:
                 length = int(self.headers.get("Content-Length") or 0)
@@ -338,9 +381,12 @@ def make_handler(session: Session, allowed_hosts: set | None):
     return Handler
 
 
-def serve(session: Session, host: str = "127.0.0.1", port: int = 8377) -> ThreadingHTTPServer:
+def serve(session: Session, host: str = "127.0.0.1", port: int = 8377,
+          token: str | None = None) -> ThreadingHTTPServer:
+    """Serve the UI and API. If token (or env SEEWAVE_TOKEN) is set, /api/* needs it as a bearer token or cookie."""
+    token = token if token is not None else (os.environ.get("SEEWAVE_TOKEN") or None)
     loopback = host in ("127.0.0.1", "localhost", "::1")
     allowed = {"127.0.0.1", "localhost", "[::1]"} if loopback else None
-    httpd = ThreadingHTTPServer((host, port), make_handler(session, allowed))
+    httpd = ThreadingHTTPServer((host, port), make_handler(session, allowed, token))
     httpd.daemon_threads = True
     return httpd

@@ -705,5 +705,42 @@ class ZnifferLive(unittest.TestCase):
             session.stop_live()
 
 
+class TokenAuth(unittest.TestCase):
+    def test_token_guards_api_but_not_ui(self):
+        import http.client
+        with tempfile.TemporaryDirectory() as d:
+            session = Session(AliasStore(Path(d) / "a.json"))
+            httpd = serve(session, "127.0.0.1", 0, token="s3cret")
+            threading.Thread(target=httpd.serve_forever, daemon=True).start()
+            port = httpd.server_address[1]
+
+            def call(method, path, headers=None, body=None):
+                c = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+                c.request(method, path, body=body, headers=headers or {})
+                r = c.getresponse()
+                out = (r.status, r.getheader("Set-Cookie"), r.getheader("Location"), r.read())
+                c.close()
+                return out
+
+            try:
+                self.assertEqual(call("GET", "/")[0], 200)
+                self.assertEqual(call("GET", "/api/version")[0], 401)
+                self.assertEqual(call("GET", "/api/version", {"Authorization": "Bearer nope"})[0], 401)
+                self.assertEqual(call("GET", "/api/version", {"Authorization": "Bearer s3cret"})[0], 200)
+                post = {"X-SeeWave": "1", "Content-Type": "application/json"}
+                self.assertEqual(call("POST", "/api/clear", post, b"{}")[0], 401)
+                self.assertEqual(call("POST", "/api/clear", {**post, "Authorization": "Bearer s3cret"}, b"{}")[0], 200)
+                self.assertEqual(call("GET", "/?token=wrong")[0], 401)
+                status, cookie, loc, _ = call("GET", "/?token=s3cret&tab=help")
+                self.assertEqual((status, loc), (303, "/?tab=help"))
+                self.assertIn("HttpOnly", cookie)
+                jar = cookie.split(";")[0]
+                self.assertEqual(call("GET", "/api/version", {"Cookie": jar})[0], 200)
+                self.assertEqual(call("POST", "/api/clear", {**post, "Cookie": jar}, b"{}")[0], 200)
+            finally:
+                httpd.shutdown()
+                httpd.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()
