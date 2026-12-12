@@ -10,6 +10,7 @@ from __future__ import annotations
 import base64
 import json
 import os
+import select
 import socket
 import ssl
 import struct
@@ -21,6 +22,11 @@ from .model import Frame
 from .parsers.zwavejs_log import HEAD, LogParser
 
 MAX_MESSAGE = 64 * 1024 * 1024
+TIMEOUT = object()  # WebSocket.recv: nothing arrived within the timeout
+HEARTBEAT = 15.0   # seconds of silence before we ping the server
+DEAD_AFTER = 45.0  # seconds of silence (pings unanswered) before the link counts as dead
+RETRY = 10.0       # seconds between reconnect attempts
+DEBUG_LEVELS = ("debug", "silly")
 NODE_EVENTS = {"dead": "dead", "alive": "alive", "sleep": "asleep", "wake up": "awake"}
 
 
@@ -41,6 +47,7 @@ class WebSocket:
                       f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
                       "Sec-WebSocket-Version: 13\r\n\r\n").encode())
         self._buf = b""
+        self.last_rx = time.monotonic()
         head = b""
         while b"\r\n\r\n" not in head:
             chunk = sock.recv(4096)
@@ -80,11 +87,24 @@ class WebSocket:
     def send_json(self, obj) -> None:
         self._send(0x1, json.dumps(obj).encode())
 
-    def recv(self) -> str | None:
-        """Return the next text message, or None when the server closes the connection."""
+    def ping(self) -> None:
+        self._send(0x9, b"seewave")
+
+    def _wait(self, timeout: float) -> bool:
+        """True if a frame can be read now; only ever waits at a frame boundary."""
+        if self._buf or (hasattr(self.sock, "pending") and self.sock.pending()):
+            return True
+        return bool(select.select([self.sock], [], [], timeout)[0])
+
+    def recv(self, timeout: float | None = None):
+        """Return the next text message, None when the server closes the connection,
+        or TIMEOUT if `timeout` seconds pass with nothing arriving."""
         parts, total = [], 0
         while True:
+            if timeout is not None and not parts and not self._wait(timeout):
+                return TIMEOUT
             b0, b1 = self._read(2)
+            self.last_rx = time.monotonic()
             opcode, n = b0 & 0x0F, b1 & 0x7F
             if n == 126:
                 n, = struct.unpack(">H", self._read(2))
@@ -136,9 +156,14 @@ class LiveClient:
 
     kind = "live"
 
-    def __init__(self, url: str, on_change, lock: threading.RLock):
+    def __init__(self, url: str, on_change, lock: threading.RLock, reconnect: bool = True):
         self.url, self._on_change, self._lock = url, on_change, lock
+        self._reconnect = reconnect
         self.state, self.error = "connecting", None
+        self.info = ""
+        self.messages = 0          # server messages received on the current connection
+        self.log_events = 0        # driver log events received (what frames are built from)
+        self._orig_level = None    # driver log level to restore when we stop, if we raised it
         self.parser = LogParser(capture=url, source="live")
         self.meta: dict[int, dict] = {}
         self._ws: WebSocket | None = None
@@ -152,21 +177,53 @@ class LiveClient:
 
     def stop(self) -> None:
         self._stop = True
-        if self._ws:
-            self._ws.close()
+        ws = self._ws
+        if ws:
+            if self._orig_level:
+                try:  # put the Z-Wave JS driver back at the log level it had before we raised it
+                    ws.send_json({"messageId": "logrestore", "command": "driver.update_log_config",
+                                  "config": {"level": self._orig_level}})
+                except OSError:
+                    pass
+            ws.close()
         self.state = "stopped"
 
     def status(self) -> dict:
+        ws = self._ws
+        age = round(time.monotonic() - ws.last_rx, 1) if ws and self.state == "connected" else None
         return {"url": self.url, "state": self.state, "error": self.error, "frames": len(self.parser.frames),
-                "info": "", "kind": self.kind}
+                "info": self.info, "kind": self.kind, "messages": self.messages, "log_events": self.log_events,
+                "last_message_age": age}
 
     def _run(self) -> None:
+        while not self._stop:
+            self._session()
+            if self._stop or not self._reconnect:
+                break
+            self.state = "reconnecting"
+            self._on_change()
+            end = time.monotonic() + RETRY
+            while not self._stop and time.monotonic() < end:
+                time.sleep(0.5)
+
+    def _session(self) -> None:
+        """One connection: handshake, subscribe, then read until it closes or goes quiet."""
+        self.messages = self.log_events = 0
         try:
             self._ws = ws = WebSocket(self.url)
+            if self._stop:
+                return
+            self.state = "subscribing"
             while not self._stop:
-                raw = ws.recv()
+                raw = ws.recv(timeout=HEARTBEAT)
+                if raw is TIMEOUT:
+                    if time.monotonic() - ws.last_rx > DEAD_AFTER:
+                        raise ConnectionError(f"no reply from the Z-Wave JS server for {int(DEAD_AFTER)} s")
+                    ws.ping()
+                    continue
                 if raw is None:
                     break
+                self.messages += 1
                 try:
                     self.handle(json.loads(raw), ws.send_json)
                 except (ValueError, KeyError, TypeError, AttributeError):
@@ -177,6 +234,8 @@ class LiveClient:
             if not self._stop:
                 self.state, self.error = "error", str(exc)
         finally:
+            if self._ws:
+                self._ws.close()
             self._on_change()
 
     def handle(self, msg: dict, send) -> None:
@@ -189,20 +248,36 @@ class LiveClient:
             schema = min(int(msg.get("maxSchemaVersion", 0)), 40)
             send({"messageId": "schema", "command": "set_api_schema", "schemaVersion": schema})
             send({"messageId": "listen", "command": "start_listening"})
-            send({"messageId": "logs", "command": "start_listening_logs"})
-            self.state = "connected"
-            self._on_change()
+            # Frames come from the driver log, and the driver only logs serial traffic at debug level.
+            send({"messageId": "logcfg", "command": "driver.get_log_config"})
         elif kind == "result":
-            if msg.get("messageId") == "listen" and msg.get("success"):
-                self._load_state(msg["result"]["state"])
+            mid, ok = msg.get("messageId"), msg.get("success")
+            if mid == "listen":
+                if ok:
+                    self._load_state(msg["result"]["state"])
+                    self.state, self.error = "connected", None
+                else:
+                    self.state, self.error = "error", f"start_listening failed: {msg.get(errorCode) or msg}"
                 self._on_change()
-            elif msg.get("success") is False and msg.get("messageId") == "logs":
+            elif mid == "logcfg":
+                level = ((msg.get("result") or {}).get("config") or {}).get("level") if ok else None
+                if level and str(level).lower() not in DEBUG_LEVELS:
+                    self._orig_level = level
+                    send({"messageId": "loglevel", "command": "driver.update_log_config",
+                          "config": {"level": "debug"}})
+                    self.info = f"Z-Wave JS log level raised from {level} to debug while capturing"
+                send({"messageId": "logs", "command": "start_listening_logs"})
+            elif mid == "loglevel" and not ok:
+                self._orig_level = None
+                self.info = "Could not raise the Z-Wave JS log level to debug; frames may be missing."
+            elif mid == "logs" and not ok:
                 self.error = "The server refused log streaming; only node status events will be shown."
         elif kind == "event":
             ev = msg.get("event") or {}
             with self._lock:
                 before = len(self.parser.frames)
                 if ev.get("source") == "driver" and ev.get("event") == "logging":
+                    self.log_events += 1
                     self.parser.feed(log_event_to_text(ev))
                     self.parser._flush()
                 elif ev.get("source") == "node" and ev.get("event") in NODE_EVENTS:

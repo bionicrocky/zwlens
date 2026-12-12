@@ -113,6 +113,11 @@ def main(argv=None) -> int:
             webbrowser.open(url)
         except Exception:
             pass
+    import signal
+
+    def _term(*_):  # docker/systemd stop: shut down like Ctrl+C so the live capture is closed cleanly
+        raise KeyboardInterrupt
+    signal.signal(signal.SIGTERM, _term)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

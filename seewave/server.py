@@ -138,6 +138,8 @@ class Session:
                 out["nodes"] = [dict(n, type=g["name"]) if n["controller"] and not n["foreign"] else n
                                 for n in a["nodes"]]
             out["settings"] = {"chip": self.chip}
+            # Where "follow Z-Wave JS" should point by default (the HA add-on sets ws://core-zwave-js:3000).
+            out["default_live"] = os.environ.get("SEEWAVE_DEFAULT_LIVE") or None
             out["app_version"] = __version__
         return out
 

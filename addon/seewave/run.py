@@ -18,6 +18,8 @@ elif source == "zniffer" and opts.get("zniffer_device"):
     args += ["--zniffer", opts["zniffer_device"]]
     if opts.get("zniffer_region") is not None:
         args += ["--zniffer-frequency", str(opts["zniffer_region"])]
+if opts.get("zwave_js_url"):
+    os.environ["SEEWAVE_DEFAULT_LIVE"] = opts["zwave_js_url"]
 print("starting:", " ".join(args[1:]), flush=True)
 os.chdir("/app")
 os.execv(sys.executable, args)

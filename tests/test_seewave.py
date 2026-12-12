@@ -508,10 +508,15 @@ class Live(unittest.TestCase):
         lc = LiveClient.__new__(LiveClient)  # no socket: drive the message handler directly
         from seewave.parsers.zwavejs_log import LogParser
         lc.url, lc._on_change, lc._lock = "ws://test", lambda: None, threading.RLock()
-        lc.state, lc.error, lc.meta = "connecting", None, {}
+        lc.state, lc.error, lc.meta, lc.info, lc.log_events, lc._orig_level = "connecting", None, {}, "", 0, None
         lc.parser = LogParser("ws://test", "live")
         lc.handle({"type": "version", "homeId": 0xC0FFEE01, "maxSchemaVersion": 99}, sent.append)
-        self.assertEqual([m["command"] for m in sent], ["set_api_schema", "start_listening", "start_listening_logs"])
+        self.assertEqual([m["command"] for m in sent], ["set_api_schema", "start_listening", "driver.get_log_config"])
+        self.assertEqual(lc.state, "connecting")  # not connected until start_listening succeeds
+        lc.handle({"type": "result", "messageId": "logcfg", "success": True, "result": {"config": {"level": "info"}}}, sent.append)
+        self.assertEqual(sent[-2], {"messageId": "loglevel", "command": "driver.update_log_config", "config": {"level": "debug"}})
+        self.assertEqual(sent[-1]["command"], "start_listening_logs")
+        self.assertEqual(lc._orig_level, "info")
         lc.handle({"type": "result", "messageId": "listen", "success": True, "result": {"state": {
             "controller": {"ownNodeId": 1},
             "nodes": [{"nodeId": 9, "name": "Plug", "isListening": True, "deviceConfig": {"manufacturer": "Acme", "label": "P1"}}]}}}, sent.append)
@@ -525,6 +530,15 @@ class Live(unittest.TestCase):
         self.assertEqual(lc.frames[1].event, "dead")
         a = analyze(list(lc.frames), None, lc.meta)
         self.assertEqual(node(a, 9)["name"], "Plug (#9)")
+        self.assertEqual((lc.state, lc.log_events), ("connected", 1))
+
+    def test_debug_level_left_alone(self):
+        sent = []
+        lc = LiveClient.__new__(LiveClient)
+        lc.info, lc._orig_level = "", None
+        lc.handle({"type": "result", "messageId": "logcfg", "success": True, "result": {"config": {"level": "debug"}}}, sent.append)
+        self.assertEqual([m["command"] for m in sent], ["start_listening_logs"])
+        self.assertIsNone(lc._orig_level)
 
     def test_websocket_client_against_local_server(self):
         import base64, hashlib
@@ -547,24 +561,57 @@ class Live(unittest.TestCase):
             acc = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
             c.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + b"\r\n\r\n")
             c.sendall(frame(json.dumps({"type": "version", "homeId": 1, "maxSchemaVersion": 30})))
-            for _ in range(3):  # read the three masked client commands
+            def read_cmd():
                 b0, b1 = c.recv(2)
                 n = b1 & 0x7F
                 mask = c.recv(4)
                 data = bytes(x ^ mask[i % 4] for i, x in enumerate(c.recv(n)))
                 got.append(json.loads(data)["command"])
+            for _ in range(3):  # schema, start_listening, get_log_config
+                read_cmd()
+            c.sendall(frame(json.dumps({"type": "result", "messageId": "logcfg", "success": True,
+                                        "result": {"config": {"level": "debug"}}})))
+            read_cmd()  # start_listening_logs
             c.sendall(frame(json.dumps({"type": "event", "event": {"source": "node", "event": "alive", "nodeId": 3}})))
             c.sendall(bytes([0x88, 0]))
             c.close()
 
         threading.Thread(target=server, daemon=True).start()
         changed = threading.Event()
-        lc = LiveClient(f"ws://127.0.0.1:{port}", changed.set, threading.RLock())
+        lc = LiveClient(f"ws://127.0.0.1:{port}", changed.set, threading.RLock(), reconnect=False)
         lc._thread.join(5)
         srv.close()
-        self.assertEqual(got, ["set_api_schema", "start_listening", "start_listening_logs"])
+        self.assertEqual(got, ["set_api_schema", "start_listening", "driver.get_log_config", "start_listening_logs"])
         self.assertEqual([f.event for f in lc.frames], ["alive"])
         self.assertEqual(lc.state, "closed")
+
+    def test_silent_server_is_reported_dead(self):
+        import seewave.live as live
+        srv = socket.socket(); srv.bind(("127.0.0.1", 0)); srv.listen(1)
+        port = srv.getsockname()[1]
+        hold = []
+
+        def server():  # completes the upgrade, then never sends anything (and ignores pings)
+            import base64, hashlib
+            c, _ = srv.accept(); hold.append(c)
+            req = b""
+            while b"\r\n\r\n" not in req:
+                req += c.recv(4096)
+            key = [ln.split(b": ")[1] for ln in req.split(b"\r\n") if ln.lower().startswith(b"sec-websocket-key")][0]
+            acc = base64.b64encode(hashlib.sha1(key + b"258EAFA5-E914-47DA-95CA-C5AB0DC85B11").digest())
+            c.sendall(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + b"\r\n\r\n")
+
+        threading.Thread(target=server, daemon=True).start()
+        old = (live.HEARTBEAT, live.DEAD_AFTER)
+        live.HEARTBEAT, live.DEAD_AFTER = 0.2, 0.6
+        try:
+            lc = LiveClient(f"ws://127.0.0.1:{port}", lambda: None, threading.RLock(), reconnect=False)
+            lc._thread.join(5)
+        finally:
+            live.HEARTBEAT, live.DEAD_AFTER = old
+            srv.close()
+        self.assertEqual(lc.state, "error")
+        self.assertIn("no reply", lc.error)
 
     def test_formatted_message_preferred(self):
         text = log_event_to_text({"formattedMessage": "2026-11-01T09:00:00.000Z CNTRLR   [Node 004] The node is dead.", "message": "x"})

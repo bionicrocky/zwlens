@@ -560,7 +560,7 @@ function data() {
     </div>
     <div class="panel"><h2>Live from a controller</h2>
       <p class="muted small">Connects read-only to a Z-Wave JS server (Z-Wave JS UI or the Home Assistant add-on, usually port 3000). Set the driver log level to <b>debug</b> to see commands.</p>
-      <div class="bar"><input type="text" class="grow" id="liveurl" placeholder="ws://localhost:3000" value="${esc(isWs ? live.url : (lsGet('seewave.live') || 'ws://localhost:3000'))}" ${live ? 'disabled' : ''}>
+      <div class="bar"><input type="text" class="grow" id="liveurl" placeholder="${esc(A.default_live || 'ws://localhost:3000')}" value="${esc(isWs ? live.url : (A.default_live || lsGet('seewave.live') || 'ws://localhost:3000'))}" ${live ? 'disabled' : ''}>
       ${isWs ? '<button class="btn" data-act="livestop">Disconnect</button>' : `<button class="btn primary" data-act="livestart" ${live ? 'disabled' : ''}>Connect</button>`}</div>
       ${isWs ? liveState : ''}
       <h2 style="margin-top:16px">Live from a Zniffer stick</h2>

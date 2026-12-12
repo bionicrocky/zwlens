@@ -52,4 +52,6 @@ class SeeWaveSensor(SeeWaveEntity, SensorEntity):
         if self.entity_description.key != "state":
             return None
         live = _live(self.coordinator.data or {})
-        return {"source_url": live.get("url"), "kind": live.get("kind"), "info": live.get("info")}
+        return {"source_url": live.get("url"), "kind": live.get("kind"), "info": live.get("info"),
+                "server_messages": live.get("messages"), "log_events": live.get("log_events"),
+                "last_message_age_s": live.get("last_message_age")}
