@@ -2,7 +2,9 @@
 
 This folder holds the port of [AlCalzone/nc-zwave-zniffer](https://github.com/AlCalzone/nc-zwave-zniffer) (branch `sisdk-2024.12.2`, commit `3922ce7`, the ZWA-2 Zniffer 1.1.0 source) to the SONOFF Dongle PZG23. It turns the stick into a raw-RF Zniffer that SeeWave's "Zniffer stick" source can read.
 
-**Status:** it builds and is reproducible. It has **not been flashed or tested on hardware**.
+**Status (2026-12-15):** it builds and is reproducible, but **the PZG23 bootloader refuses it**. On the first XMODEM block, Gecko Bootloader v3.00.01 replied `Serial upload aborted` / `file error 0x4F` and cancelled. Block 1 holds only the GBL header and application tag, which differ from SONOFF's file mainly in the *signed* flag. This is consistent with the bootloader enforcing signed upgrades (SONOFF's key). Nothing was written: the stick still runs stock 7.23 (Serial API answered after `run`), and it was returned to the HomeAssistant VM.
+
+This PZG23 bootloader menu has no "erase nvm" option (`1. upload gbl / 2. run / 3. ebl info`). The DTR/RTS entry (`--dtr-rts`) works.
 
 ## What changed from the ZWA-2 build
 
