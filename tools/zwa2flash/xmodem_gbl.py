@@ -1,8 +1,20 @@
-"""Upload a .gbl through the Gecko bootloader serial menu (XMODEM-CRC, 128-byte blocks)."""
+"""Upload a .gbl through the Gecko bootloader serial menu (XMODEM-CRC, 128-byte blocks).
+
+usage: xmodem_gbl.py PORT FILE.gbl [--dtr-rts] [--erase-nvm]
+       xmodem_gbl.py PORT --menu-only [--dtr-rts]   (enter the bootloader, print its banner, upload nothing)
+--dtr-rts  enter the bootloader with the CP210x DTR/RTS sequence used by the SONOFF web flasher (PZG23).
+           Without it the board must already sit in the bootloader menu (ZWA-2: "BZ" over the ESP bridge).
+"""
 import sys, time, serial
-port, path = sys.argv[1], sys.argv[2]
-data = open(path, "rb").read()
+args = [a for a in sys.argv[1:] if not a.startswith("--")]
+port = args[0]
+menu_only = "--menu-only" in sys.argv
+data = b"" if menu_only else open(args[1], "rb").read()
 s = serial.Serial(port, 115200, timeout=0.2)
+if "--dtr-rts" in sys.argv:
+    s.dtr, s.rts = False, True; time.sleep(0.1)
+    s.dtr, s.rts = True, False; time.sleep(0.5)
+    s.dtr = False; time.sleep(0.3)
 def readall(t):
     end = time.time() + t; b = b""
     while time.time() < end: b += s.read(512)
@@ -16,6 +28,8 @@ def crc16(d):
     return c
 s.reset_input_buffer(); s.write(b"\r\n"); m = readall(1.0)
 if b"BL >" not in m: sys.exit(f"no bootloader menu: {m[-80:]!r}")
+print("bootloader:", m.decode(errors="replace").strip())
+if menu_only: s.close(); sys.exit(0)
 s.write(b"1"); b = readall(3.0)
 if b"C" not in b: sys.exit(f"no XMODEM C: {b[-80:]!r}")
 blocks = [data[i:i+128].ljust(128, b"\x1a") for i in range(0, len(data), 128)]

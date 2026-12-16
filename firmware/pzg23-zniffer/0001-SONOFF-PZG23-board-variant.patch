@@ -1,0 +1,122 @@
+From f013f53e17a7e2923ce23c3b739deb1e0a04a68c Mon Sep 17 00:00:00 2001
+From: bionicrocky <1074935+bionicrocky@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 17:03:33 -0800
+Subject: [PATCH] SONOFF PZG23 board variant
+
+USART0 TX PC1 / RX PC2 and HFXO CTUNE default 100, both read from
+SONOFF stock controller firmware (7.23.1 zpal_uart_config_ext and 8.0.0
+sl_device_init_hfxo). GBL is LZMA only, unsigned and unencrypted.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ config/pin_config.h                 | 13 +++++++------
+ config/sl_device_init_hfxo_config.h |  2 +-
+ config/zniffer_config.h             |  8 ++++----
+ tools/mkgbl.sh                      | 14 +++++---------
+ 4 files changed, 17 insertions(+), 20 deletions(-)
+
+diff --git a/config/pin_config.h b/config/pin_config.h
+index 0cab933..d0835e1 100644
+--- a/config/pin_config.h
++++ b/config/pin_config.h
+@@ -74,20 +74,20 @@
+ // [TIMER4]$
+ 
+ // $[USART0]
+-// USART0 RX on PA07
++// USART0 RX on PC02 (SONOFF PZG23)
+ #ifndef USART0_RX_PORT                          
+-#define USART0_RX_PORT                           SL_GPIO_PORT_A
++#define USART0_RX_PORT                           SL_GPIO_PORT_C
+ #endif
+ #ifndef USART0_RX_PIN                           
+-#define USART0_RX_PIN                            7
++#define USART0_RX_PIN                            2
+ #endif
+ 
+-// USART0 TX on PA08
++// USART0 TX on PC01 (SONOFF PZG23)
+ #ifndef USART0_TX_PORT                          
+-#define USART0_TX_PORT                           SL_GPIO_PORT_A
++#define USART0_TX_PORT                           SL_GPIO_PORT_C
+ #endif
+ #ifndef USART0_TX_PIN                           
+-#define USART0_TX_PIN                            8
++#define USART0_TX_PIN                            1
+ #endif
+ 
+ // [USART0]$
+@@ -96,6 +96,7 @@
+ // [I2C1]$
+ 
+ // $[EUSART1]
++// EUSART1/WS2812 below are ZWA-2 only and unused by this app (PZG23 has no LED here)
+ // EUSART1 RX on PC00
+ #ifndef EUSART1_RX_PORT                         
+ #define EUSART1_RX_PORT                          SL_GPIO_PORT_C
+diff --git a/config/sl_device_init_hfxo_config.h b/config/sl_device_init_hfxo_config.h
+index 9867eaa..a8d9a0b 100644
+--- a/config/sl_device_init_hfxo_config.h
++++ b/config/sl_device_init_hfxo_config.h
+@@ -50,7 +50,7 @@
+ 
+ // <o SL_DEVICE_INIT_HFXO_CTUNE> CTUNE <0-255>
+ // <i> Default: 140
+-#define SL_DEVICE_INIT_HFXO_CTUNE          140
++#define SL_DEVICE_INIT_HFXO_CTUNE          100
+ 
+ // <<< end of configuration section >>>
+ 
+diff --git a/config/zniffer_config.h b/config/zniffer_config.h
+index fad2a6e..301c4f4 100644
+--- a/config/zniffer_config.h
++++ b/config/zniffer_config.h
+@@ -22,18 +22,18 @@
+ 
+ // USART0 TX on PA08
+ #ifndef ZNIFFER_TX_PORT                         
+-#define ZNIFFER_TX_PORT                          SL_GPIO_PORT_A
++#define ZNIFFER_TX_PORT                          SL_GPIO_PORT_C
+ #endif
+ #ifndef ZNIFFER_TX_PIN                          
+-#define ZNIFFER_TX_PIN                           8
++#define ZNIFFER_TX_PIN                           1
+ #endif
+ 
+ // USART0 RX on PA07
+ #ifndef ZNIFFER_RX_PORT                         
+-#define ZNIFFER_RX_PORT                          SL_GPIO_PORT_A
++#define ZNIFFER_RX_PORT                          SL_GPIO_PORT_C
+ #endif
+ #ifndef ZNIFFER_RX_PIN                          
+-#define ZNIFFER_RX_PIN                           7
++#define ZNIFFER_RX_PIN                           2
+ #endif
+ // [USART_ZNIFFER]$
+ 
+diff --git a/tools/mkgbl.sh b/tools/mkgbl.sh
+index b0262b1..31f3deb 100755
+--- a/tools/mkgbl.sh
++++ b/tools/mkgbl.sh
+@@ -1,12 +1,8 @@
+ #!/bin/bash
+-# Required env variables:
+-# COMMANDER: Path to Simplicity Commander binary
+-
++# SONOFF PZG23 variant: plain LZMA GBL, no signing or encryption.
++# The ZWA-2 vendor keys in keys/ belong to the ZWA-2 bootloader and are useless here;
++# the PZG23 bootloader can only verify SONOFF-signed images if it enforces signatures.
+ BUILD_OUTPUT=build/release/nc_controller_zniffer.hex
+-OUTFILE=artifact/zwa2_zniffer.gbl
+-SIGN_KEY=keys/vendor_sign.key
+-ENC_KEY=keys/vendor_encrypt.key
+-
++OUTFILE=artifact/pzg23_zniffer.gbl
+ mkdir -p artifact
+-
+-$COMMANDER gbl create $OUTFILE --app $BUILD_OUTPUT --sign $SIGN_KEY --encrypt $ENC_KEY --compress lzma
+\ No newline at end of file
++$COMMANDER gbl create $OUTFILE --app $BUILD_OUTPUT --compress lzma
+-- 
+2.53.0
+
