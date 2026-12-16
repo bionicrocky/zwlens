@@ -4,6 +4,13 @@ This folder holds the port of [AlCalzone/nc-zwave-zniffer](https://github.com/Al
 
 **Status (2026-12-15):** it builds and is reproducible, but **the PZG23 bootloader refuses it**. On the first XMODEM block, Gecko Bootloader v3.00.01 replied `Serial upload aborted` / `file error 0x4F` and cancelled. Block 1 holds only the GBL header and application tag, which differ from SONOFF's file mainly in the *signed* flag. This is consistent with the bootloader enforcing signed upgrades (SONOFF's key). Nothing was written: the stick still runs stock 7.23 (Serial API answered after `run`), and it was returned to the HomeAssistant VM.
 
+**Signature bypass attempt (2026-12-15, Rocky's own stick, personal use).** I re-made the GBL signed with a throwaway ECDSA-P256 key (`commander gbl create --sign`), so its header and tag layout match SONOFF's exactly.
+- The bootloader accepted the header and took all 948 data blocks, then cancelled at the end-of-file signature check.
+- After that, `run` stayed in the bootloader. The app region is no longer valid (the Gecko bootloader doesn't commit or boot an image whose signature fails), and neither our image nor stock booted.
+- Restoring SONOFF stock 7.23.1 through the same menu gave "Serial upload complete", and the Serial API answered `Z-Wave 7.23`.
+
+Conclusion: the upload path can't load third-party firmware onto this stick without SONOFF's signing key. The only routes left touch the debug interface or the bootloader itself, and those are out of scope here. Use a second ZWA-2 for a dedicated Zniffer.
+
 This PZG23 bootloader menu has no "erase nvm" option (`1. upload gbl / 2. run / 3. ebl info`). The DTR/RTS entry (`--dtr-rts`) works.
 
 ## What changed from the ZWA-2 build
